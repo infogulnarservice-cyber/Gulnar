@@ -1,0 +1,86 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Gulnar">
+<title>Gulnar Service</title>
+<style>
+*{box-sizing:border-box}body{margin:0;font:17px -apple-system,sans-serif;background:#f4f5f4;color:#111;padding-bottom:calc(90px + env(safe-area-inset-bottom))}
+header{background:#000;color:#fff;text-align:center;padding:calc(14px + env(safe-area-inset-top)) 12px 12px;border-bottom:3px solid #b8953f}
+h1{margin:0;font:600 26px Georgia,serif}header p{margin:4px 0 0;color:#d8bd77;font-size:14px}
+main{padding:14px;max-width:600px;margin:auto}
+label{display:block;font-size:14px;margin:10px 0 4px}
+input,select,textarea,button{font:inherit;width:100%;min-width:0;min-height:50px;padding:10px;border:1px solid #bbb;border-radius:10px;background:#fff;color:#111}
+input[type=date]{-webkit-appearance:none;appearance:none;display:block}
+button{background:#000;color:#fff;border:0;font-weight:600;margin-top:12px}
+.alt{background:#fff;color:#000;border:1px solid #000}.del{background:#a11}
+.card{background:#fff;border-radius:12px;padding:14px;margin-top:10px;border:1px solid #ddd;overflow-wrap:anywhere}
+.card b{display:block;font-size:20px}.sum{background:#fbf6e9;font-size:16px;line-height:1.7}
+nav{position:fixed;bottom:0;left:0;right:0;display:flex;gap:6px;background:#fff;border-top:1px solid #ccc;padding:8px 8px calc(8px + env(safe-area-inset-bottom))}
+nav button{margin:0;font-size:14px;padding:4px;background:#eee;color:#000}nav button.on{background:#000;color:#fff}
+#msg{display:none;position:sticky;top:0;z-index:2;padding:14px;text-align:center;background:#176b3a;color:#fff}
+#msg.err{background:#a11}
+</style></head><body>
+<header><h1>Gulnar Service</h1><p>Choose Prestige, Stay Gulnar</p></header>
+<div id="msg" role="alert"></div>
+<main>
+<section id="dash"></section>
+<section id="add" hidden><form id="f"></form></section>
+<section id="list" hidden><input id="q" type="search" placeholder="Search agent or guest name"><div id="rows"></div></section>
+<section id="backup" hidden><p>Download a backup often and keep it in Files or iCloud Drive.</p>
+<button id="dl">Download backup</button>
+<label for="file">Restore from a backup file (replaces current data)</label><input id="file" type="file" accept=".json,application/json"></section>
+</main>
+<nav></nav>
+<script>
+const KEY='gulnar_bookings_v1',$=id=>document.getElementById(id);
+let data=[],editId=null,locked=false;
+function say(t,err){const m=$('msg');m.textContent=t;m.className=err?'err':'';m.style.display='block';clearTimeout(say.t);if(!err)say.t=setTimeout(()=>m.style.display='none',2500)}
+function valid(a){return Array.isArray(a)&&a.every(b=>b&&typeof b.id=='string'&&typeof b.guest=='string'&&typeof b.agent=='string')}
+try{const s=localStorage.getItem(KEY);if(s){const a=JSON.parse(s);if(!valid(a))throw Error('bad data');data=a}}
+catch(e){locked=true;say('Could not read saved data ('+e.message+'). Saving is blocked to protect it. Restore a backup to continue.',1)}
+function save(next,force){
+ if(locked&&!force){say('NOT SAVED. Saved data could not be read. Restore a backup first.',1);return false}
+ try{const s=JSON.stringify(next);localStorage.setItem(KEY,s);if(localStorage.getItem(KEY)!==s)throw Error('check failed')}
+ catch(e){say('NOT SAVED: '+e.message+'. Turn off Private Browsing or free some space, then try again.',1);return false}
+ data=next;locked=false;return true}
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const sar=n=>'SAR '+n.toLocaleString('en',{maximumFractionDigits:2});
+const num=v=>Number(v)||0;
+function calc(b){const n=Math.max(0,Math.round((Date.parse(b.out)-Date.parse(b.in))/864e5))||0,u=n*num(b.rooms),sale=u*num(b.sell),cost=u*num(b.buy);return{n,sale,cost,profit:sale-cost,bal:sale-num(b.rec)}}
+const F=[['agent','Agent name'],['country','Agent country'],['guest','Guest name'],['hotel','Hotel name'],['city','City'],['in','Check-in date','date'],['out','Check-out date','date'],['rooms','Number of rooms','n'],['sell','My sell rate (per room per night, SAR)','n'],['buy','Hotel rate I pay (per room per night, SAR)','n'],['rec','Amount received so far (SAR)','n'],['notes','Notes']];
+$('f').innerHTML=F.map(([k,l,t])=>`<label for="${k}">${l}</label>`+(k=='city'?`<select id="city" name="city"><option>Madinah</option><option>Makkah</option></select>`:k=='notes'?`<textarea id="notes" name="notes"></textarea>`:`<input id="${k}" name="${k}" ${t=='date'?'type="date" required':t=='n'?`type="number" inputmode="decimal" min="${k=='rooms'?1:0}" step="${k=='rooms'?1:'any'}" ${k=='rec'?'':'required'}`:'required'}>`)).join('')+'<div class="card sum" id="sum"></div><button id="saveBtn">Add booking</button><button type="button" class="alt" id="cancel">Clear form</button>';
+const form=()=>Object.fromEntries(new FormData($('f')));
+const summary=c=>`Nights: ${c.n}<br>Sale: ${sar(c.sale)}<br>Cost: ${sar(c.cost)}<br>Profit: ${sar(c.profit)}<br>Balance due: ${sar(c.bal)}`;
+function preview(){$('sum').innerHTML=summary(calc(form()))}
+function reset(){editId=null;$('f').reset();$('saveBtn').textContent='Add booking';preview()}
+$('f').oninput=preview;$('cancel').onclick=reset;
+$('f').onsubmit=e=>{e.preventDefault();const b=form();
+ if(!calc(b).n)return say('Check-out date must be after check-in date.',1);
+ b.id=editId||Date.now().toString(36)+Math.random().toString(36).slice(2,6);
+ if(save(editId?data.map(x=>x.id==editId?b:x):[b,...data])){say(editId?'Changes saved':'Booking saved');reset();show('list')}};
+function dash(){const t={sale:0,cost:0,profit:0,bal:0};data.forEach(b=>{const c=calc(b);for(const k in t)t[k]+=c[k]});
+ $('dash').innerHTML=[['Total bookings',data.length],['Total sale',sar(t.sale)],['Total cost',sar(t.cost)],['Total profit',sar(t.profit)],['Balance due from agents',sar(t.bal)]].map(([l,v])=>`<div class="card">${l}<b>${v}</b></div>`).join('')}
+function rows(open){const q=$('q').value.toLowerCase();
+ const a=data.filter(b=>(b.agent+' '+b.guest).toLowerCase().includes(q));
+ $('rows').innerHTML=a.length?a.map(b=>{const c=calc(b);return`<div class="card" data-id="${esc(b.id)}"><b>${esc(b.guest)}</b>${esc(b.agent)} (${esc(b.country)})<br>${esc(b.hotel)}, ${esc(b.city)}<br>${esc(b.in)} to ${esc(b.out)}<br>Balance: ${sar(c.bal)}${b.id===open?`<hr>Rooms: ${esc(b.rooms)}<br>${summary(c)}<br>Received: ${sar(num(b.rec))}<br>${esc(b.notes)}<label>Payment received now (SAR)</label><input class="pay" type="number" inputmode="decimal" min="0" step="any"><button data-a="pay">Add payment</button><button class="alt" data-a="edit">Edit booking</button><button class="del" data-a="del">Delete booking</button>`:''}</div>`}).join(''):'<p>No bookings found.</p>'}
+$('q').oninput=()=>rows();
+$('rows').onclick=e=>{const card=e.target.closest('.card');if(!card||e.target.matches('input,label'))return;
+ const b=data.find(x=>x.id===card.dataset.id),a=e.target.dataset.a;
+ if(!a)return rows(card.querySelector('hr')?null:b.id);
+ if(a=='pay'){const p=num(card.querySelector('.pay').value);if(p<=0)return say('Enter the payment amount.',1);
+  if(save(data.map(x=>x===b?{...b,rec:String(num(b.rec)+p)}:x))){say('Payment added');rows(b.id)}}
+ if(a=='del'&&confirm('Delete booking for '+b.guest+'?')&&save(data.filter(x=>x!==b))){say('Booking deleted');rows()}
+ if(a=='edit'){reset();editId=b.id;for(const[k]of F)$(k).value=b[k]??'';$('saveBtn').textContent='Save changes';preview();show('add')}};
+$('dl').onclick=async()=>{const name='gulnar-backup-'+new Date().toLocaleDateString('en-CA')+'.json',file=new File([JSON.stringify(data,null,2)],name,{type:'application/json'});
+ if(navigator.canShare&&navigator.canShare({files:[file]})){try{await navigator.share({files:[file]});return}catch(e){if(e.name=='AbortError')return}}
+ const a=document.createElement('a');a.href=URL.createObjectURL(file);a.download=name;document.body.append(a);a.click();a.remove()};
+$('file').onchange=async e=>{const f=e.target.files[0];if(!f)return;
+ try{const a=JSON.parse(await f.text());if(!valid(a))throw 0;
+  if(confirm('Replace '+data.length+' bookings with '+a.length+' from this file?')&&save(a,true)){say('Backup restored');reset();show('dash')}}
+ catch(x){say('This is not a Gulnar Service backup file.',1)}e.target.value=''};
+const tabs={dash:'Dashboard',add:'Add booking',list:'All bookings',backup:'Backup'};
+function show(t){for(const k in tabs)$(k).hidden=k!=t;document.querySelectorAll('nav button').forEach(x=>x.className=x.dataset.t==t?'on':'');if(t=='dash')dash();if(t=='list')rows();scrollTo(0,0)}
+document.querySelector('nav').innerHTML=Object.entries(tabs).map(([k,v])=>`<button data-t="${k}">${v}</button>`).join('');
+document.querySelector('nav').onclick=e=>{if(e.target.dataset.t)show(e.target.dataset.t)};
+preview();show('dash');
+</script></body></html>
